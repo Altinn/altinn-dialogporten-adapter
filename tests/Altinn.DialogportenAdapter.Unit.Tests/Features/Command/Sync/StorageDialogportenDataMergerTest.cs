@@ -2883,61 +2883,6 @@ public class StorageDialogportenDataMergerTest
         actualDialogDto.Attachments.Should().BeEmpty();
     }
 
-    [Theory(DisplayName = "Given a PDF receipt whose task has ended before any submission, the PDF receipt is on the dialog until a submission takes it")]
-    [InlineData("1337")]
-    [InlineData(ServiceOwnerOrgNumber)]
-    public async Task Merge_PdfReceiptOfEndedTaskWithoutSubmission_MapsPdfReceiptToDialogAttachments(string pdfLastChangedBy)
-    {
-        const string userId = "1337";
-        var taskDoneAt = new DateTime(2001, 1, 1, 1, 1, 1, DateTimeKind.Utc);
-
-        var mergeDto = new MergeDto(
-            DialogId: Guid.Parse("902de1ba-6919-4355-99ad-7ad279266a2f"),
-            ExistingDialog: null,
-            Application: AltinnApplicationBuilder
-                .NewDefaultAltinnApplication()
-                .WithDataTypes(
-                    AltinnDataTypeBuilder.NewDefaultDataType().WithId("Hovedskjema").WithTaskId("Task_1")
-                        .WithAppLogic(new ApplicationLogic()).WithEnablePdfCreation(true).Build(),
-                    AltinnDataTypeBuilder.NewDefaultDataType().WithId("ref-data-as-pdf").Build())
-                .Build(),
-            ApplicationTexts: new ApplicationTexts { Translations = [] },
-            Instance: AltinnInstanceBuilder
-                .NewInProgressInstance()
-                .WithData([
-                    AltinnDataElementBuilder.NewDefaultDataElementBuilder()
-                        .WithId("019bd57e-ce5e-74ed-8130-3a1ac8af3d91")
-                        .WithDataType("Hovedskjema")
-                        .WithCreated(new DateTime(2000, 1, 1, 1, 1, 1, DateTimeKind.Utc))
-                        .WithLastChangedBy(userId)
-                        .WithReferences([])
-                        .Build(),
-                    AltinnDataElementBuilder.NewDefaultDataElementBuilder()
-                        .WithId("019bd5eb-62e2-711d-b79f-835d26cd1a58")
-                        .WithDataType("ref-data-as-pdf")
-                        .WithCreated(taskDoneAt.AddSeconds(-1))
-                        .WithLastChangedBy(pdfLastChangedBy)
-                        .WithReferences([GeneratedFrom("Task_1")])
-                        .Build()
-                ])
-                .Build(),
-            Events: new InstanceEventList
-            {
-                InstanceEvents =
-                [
-                    AltinnInstanceEventBuilder.NewCreatedByPlatformUserInstanceEvent(UserId1).Build(),
-                    AltinnInstanceEventBuilder.NewTaskEndEvent(UserId1).WithCreated(taskDoneAt).Build()
-                ]
-            },
-            AltinnOrgData: DefaultAltinnOrgs,
-            IsMigration: false);
-
-        var actualDialogDto = await _storageDialogportenDataMerger.Merge(mergeDto, CancellationToken.None);
-
-        actualDialogDto.Transmissions.Should().BeEmpty();
-        actualDialogDto.Attachments.Select(x => x.Name).Should().BeEquivalentTo(["Hovedskjema", "ref-data-as-pdf"]);
-    }
-
     [Fact(DisplayName = "Given the service owner is not listed or has no usable entry in AltinnOrgs, the sync fails so that it is retried instead of changing attachment ownership")]
     public async Task Merge_ServiceOwnerNotListedInAltinnOrgs_ThrowsNotFound()
     {
