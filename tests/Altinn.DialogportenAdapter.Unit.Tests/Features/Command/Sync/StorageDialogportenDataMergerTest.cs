@@ -1675,6 +1675,30 @@ public class StorageDialogportenDataMergerTest
                         }
                     ]
                 },
+                new AttachmentDto
+                {
+                    Id = Guid.Parse("00dc6b07-88c8-7a40-a823-7735059ef136"),
+                    DisplayName =
+                    [
+                        new LocalizationDto
+                        {
+                            Value = "visible-because-pdf-ref",
+                            LanguageCode = "nb"
+                        }
+                    ],
+                    Name = "ref-data-as-pdf",
+                    Urls =
+                    [
+                        new AttachmentUrlDto
+                        {
+                            Id = Guid.Parse("00dc6b07-88c8-7a40-a823-7735059ef136"),
+                            Url =
+                                "http://platform.altinn.localhost/authentication/api/v1/authentication?goto=http%3A%2F%2Fplatform.localhost%3FdontChooseReportee%3Dtrue",
+                            MediaType = "application/pdf",
+                            ConsumerType = AttachmentUrlConsumerType.Gui
+                        }
+                    ]
+                },
             ],
             Transmissions = [],
             GuiActions =
@@ -2803,11 +2827,12 @@ public class StorageDialogportenDataMergerTest
         transmission.Attachments.Select(x => x.Name).Should().BeEquivalentTo(["Hovedskjema", "Vedlegg", "ref-data-as-pdf"]);
     }
 
-    [Fact(DisplayName = "Given a PDF receipt last changed by the service owner, the PDF receipt is left out of the dialog attachments")]
-    public async Task Merge_PdfReceiptChangedByServiceOwner_ExcludesPdfReceiptFromDialogAttachments()
+    [Fact(DisplayName = "Given a PDF receipt last changed by the service owner, the PDF receipt is mapped to the submission transmission of its task")]
+    public async Task Merge_PdfReceiptChangedByServiceOwner_MapsPdfReceiptToTransmission()
     {
         const string userId = "1337";
-        var submittedAt = new DateTime(2001, 1, 1, 1, 1, 1, DateTimeKind.Utc);
+        var taskDoneAt = new DateTime(2001, 1, 1, 1, 1, 1, DateTimeKind.Utc);
+        var submittedAt = taskDoneAt.AddSeconds(1);
 
         var mergeDto = new MergeDto(
             DialogId: Guid.Parse("902de1ba-6919-4355-99ad-7ad279266a2f"),
@@ -2844,6 +2869,7 @@ public class StorageDialogportenDataMergerTest
                 InstanceEvents =
                 [
                     AltinnInstanceEventBuilder.NewCreatedByPlatformUserInstanceEvent(UserId1).Build(),
+                    AltinnInstanceEventBuilder.NewTaskEndEvent(UserId1).WithCreated(taskDoneAt).Build(),
                     AltinnInstanceEventBuilder.NewSubmittedByPlatformUserInstanceEvent(UserId1).WithCreated(submittedAt).Build()
                 ]
             },
@@ -2853,7 +2879,7 @@ public class StorageDialogportenDataMergerTest
         var actualDialogDto = await _storageDialogportenDataMerger.Merge(mergeDto, CancellationToken.None);
 
         var transmission = actualDialogDto.Transmissions.Should().ContainSingle().Subject;
-        transmission.Attachments.Select(x => x.Name).Should().BeEquivalentTo(["Hovedskjema"]);
+        transmission.Attachments.Select(x => x.Name).Should().BeEquivalentTo(["Hovedskjema", "ref-data-as-pdf"]);
         actualDialogDto.Attachments.Should().BeEmpty();
     }
 
