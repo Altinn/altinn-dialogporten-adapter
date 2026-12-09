@@ -335,16 +335,7 @@ internal sealed partial class SyncInstanceToDialogService : ISyncInstanceToDialo
     }
     private async Task UpdateTransmissions(DialogDto updated, DialogDto? existing, CancellationToken cancellationToken)
     {
-        var transmissionUpdateRequests = existing?.Transmissions
-            .Join(inner: updated.Transmissions,
-                outerKeySelector: x => x.Id,
-                innerKeySelector: x => x.Id,
-                resultSelector: (prev, next) => (prev, next))
-            .Where(x => x.prev.Attachments.Count != x.next.Attachments.Count) // We only want to update transmission to add PDF-attachments to transmissions.
-            .Select(x => x.next)
-            .ToArray() ?? [];
-
-        foreach (var updatedTransmission in transmissionUpdateRequests)
+        foreach (var updatedTransmission in TransmissionsWithChangedAttachments(updated, existing))
         {
             var res = await _dialogportenApi.UpdateTransmission(transmission: updatedTransmission,
                     revision: updated.Revision,
@@ -355,6 +346,31 @@ internal sealed partial class SyncInstanceToDialogService : ISyncInstanceToDialo
             updated.Revision = res.GetEtagHeader();
         }
     }
+
+    /// <summary>
+    /// The transmissions in <paramref name="existing"/> whose attachments differ from the ones computed in
+    /// <paramref name="updated"/>, given those attachments. We only update transmissions to move PDF receipts into
+    /// them, so the rest of each transmission stays as Dialogporten has it, such as a restriction the service owner
+    /// has set on who can see it.
+    /// </summary>
+    internal static List<TransmissionDto> TransmissionsWithChangedAttachments(DialogDto updated, DialogDto? existing)
+    {
+        var changed = existing?.Transmissions
+            .Join(inner: updated.Transmissions,
+                outerKeySelector: x => x.Id,
+                innerKeySelector: x => x.Id,
+                resultSelector: (prev, next) => (prev, next))
+            .Where(x => !x.prev.Attachments.Select(a => a.Id).ToHashSet().SetEquals(x.next.Attachments.Select(a => a.Id)))
+            .ToList() ?? [];
+
+        foreach (var (prev, next) in changed)
+        {
+            prev.Attachments = next.Attachments;
+        }
+
+        return changed.Select(x => x.prev).ToList();
+    }
+
     private async Task UpdateActivities(DialogDto updated, DialogDto? existing, CancellationToken cancellationToken)
     {
         var activityUpdateRequests = existing?.Activities
