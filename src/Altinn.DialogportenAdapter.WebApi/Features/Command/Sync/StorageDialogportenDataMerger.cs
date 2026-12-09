@@ -320,12 +320,11 @@ internal sealed class StorageDialogportenDataMerger
             .ToList();
 
         var attachments = soDataElements
-            // any remaining attachments not already included in transmissions
+            // any remaining attachments not already included in transmissions. A PDF receipt stays on the
+            // dialog until the submission after its task takes it, so it shows while a later task, such as
+            // a confirmation, is still open.
             .Concat(userDataElements)
-            // PDF receipts does not belong to the dialog itself, and should
-            // only be included as attachments to transmissions...
-            .Where(x =>  !IsPdfReceipt(x.DataElement))
-            // ...unless we could not determine which transmission they belong to.
+            // PDF receipts we could not determine a transmission for stay on the dialog.
             .Concat(unplaceablePdfReceipts)
             .Select(x => CreateAttachmentDto(x.DataElement))
             .ToList();
