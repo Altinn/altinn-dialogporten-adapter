@@ -201,7 +201,7 @@ internal sealed partial class SyncInstanceToDialogService : ISyncInstanceToDialo
             dto.IsMigration || forceSilentUpsert
         );
         var updatedDialog = await _dataMerger.Merge(mergeDto, cancellationToken);
-        var revision = await UpsertDialog(updatedDialog, existingDialog, syncAdapterSettings, dto.IsMigration || forceSilentUpsert, cancellationToken);
+        var revision = await UpsertDialog(updatedDialog, existingDialog, instance.Id, syncAdapterSettings, dto.IsMigration || forceSilentUpsert, cancellationToken);
         
         if (!syncAdapterSettings.DisableDelete && shouldDeleteAfterCreate && revision.HasValue)
         {
@@ -290,12 +290,13 @@ internal sealed partial class SyncInstanceToDialogService : ISyncInstanceToDialo
     private async Task<Guid?> UpsertDialog(
         DialogDto updated,
         DialogDto? existing,
+        string instanceId,
         SyncAdapterSettings settings,
         bool isMigration,
         CancellationToken cancellationToken) =>
         existing is null
             ? await CreateDialog(updated, settings, isMigration, cancellationToken)
-            : await UpdateDialog(updated, existing, isMigration, cancellationToken);
+            : await UpdateDialog(updated, existing, instanceId, isMigration, cancellationToken);
 
     private async Task<Guid?> CreateDialog(
         DialogDto dto,
@@ -316,12 +317,12 @@ internal sealed partial class SyncInstanceToDialogService : ISyncInstanceToDialo
     // we define an epsilon value of 1 microsecond to use when comparing timestamps.
     private static readonly TimeSpan Epsilon = TimeSpan.FromMicroseconds(1);
     private async Task<Guid> UpdateDialog(
-        DialogDto updated, DialogDto? existing, bool isMigration,
+        DialogDto updated, DialogDto? existing, string instanceId, bool isMigration,
         CancellationToken cancellationToken)
     {
         await UpdateActivities(updated, existing, cancellationToken);
 
-        await UpdateTransmissions(updated, existing, cancellationToken);
+        await UpdateTransmissions(updated, existing, instanceId, cancellationToken);
 
         PruneExistingImmutableEntities(updated, existing);
 
@@ -333,18 +334,10 @@ internal sealed partial class SyncInstanceToDialogService : ISyncInstanceToDialo
 
         return updated.Revision.Value;
     }
-    private async Task UpdateTransmissions(DialogDto updated, DialogDto? existing, CancellationToken cancellationToken)
+    private async Task UpdateTransmissions(DialogDto updated, DialogDto? existing, string instanceId,
+        CancellationToken cancellationToken)
     {
-        var transmissionUpdateRequests = existing?.Transmissions
-            .Join(inner: updated.Transmissions,
-                outerKeySelector: x => x.Id,
-                innerKeySelector: x => x.Id,
-                resultSelector: (prev, next) => (prev, next))
-            .Where(x => x.prev.Attachments.Count != x.next.Attachments.Count) // We only want to update transmission to add PDF-attachments to transmissions.
-            .Select(x => x.next)
-            .ToArray() ?? [];
-
-        foreach (var updatedTransmission in transmissionUpdateRequests)
+        foreach (var updatedTransmission in TransmissionsWithChangedAttachments(updated, existing, instanceId))
         {
             var res = await _dialogportenApi.UpdateTransmission(transmission: updatedTransmission,
                     revision: updated.Revision,
@@ -355,6 +348,74 @@ internal sealed partial class SyncInstanceToDialogService : ISyncInstanceToDialo
             updated.Revision = res.GetEtagHeader();
         }
     }
+
+    /// <summary>
+    /// The transmissions in <paramref name="existing"/> whose attachments differ from the ones computed in
+    /// <paramref name="updated"/>, given those attachments. We only update transmissions to move PDF receipts into
+    /// them, and an update replaces the whole transmission, so everything else stays as Dialogporten has it: the
+    /// fields the service owner may have set, the attachments that do not link to the instance's data elements, and
+    /// the stored attachment for each data element that stays.
+    /// </summary>
+    internal static List<TransmissionDto> TransmissionsWithChangedAttachments(
+        DialogDto updated, DialogDto? existing, string instanceId)
+    {
+        if (existing is null) return [];
+
+        var changed = new List<TransmissionDto>();
+        foreach (var stored in existing.Transmissions)
+        {
+            var computed = updated.Transmissions.FirstOrDefault(x => x.Id == stored.Id);
+            if (computed is null) continue;
+
+            var computedKeys = computed.Attachments.Select(Key).ToHashSet();
+            var adapterOwned = stored.Attachments
+                .Where(x => DataElementId(x, instanceId) is not null || computedKeys.Contains(Key(x)))
+                .ToList();
+            if (adapterOwned.Select(Key).ToHashSet().SetEquals(computedKeys)) continue;
+
+            stored.Attachments = computed.Attachments
+                .Select(x => adapterOwned.FirstOrDefault(owned => Key(owned) == Key(x)) ?? x)
+                .Concat(stored.Attachments.Except(adapterOwned))
+                .ToList();
+
+            // Dialogporten returns the name it looked up for the sender's id, but accepts only one of them.
+            if (stored.Sender.ActorId is not null)
+            {
+                stored.Sender.ActorName = null;
+            }
+
+            changed.Add(stored);
+        }
+
+        return changed;
+
+        string Key(TransmissionAttachmentDto attachment) =>
+            DataElementId(attachment, instanceId) ?? attachment.Id.ToString()!;
+    }
+
+    /// <summary>
+    /// The id of the instance data element an attachment links to. Its id cannot tell: the adapter has given
+    /// transmission attachments ids in more than one way.
+    /// </summary>
+    private static string? DataElementId(TransmissionAttachmentDto attachment, string instanceId)
+    {
+        var marker = $"{instanceId}/data/";
+        foreach (var url in attachment.Urls)
+        {
+            if (url.Url is null) continue;
+            var unescaped = Uri.UnescapeDataString(url.Url);
+            var index = unescaped.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+            if (index < 0) continue;
+            var candidate = unescaped.AsSpan(index + marker.Length);
+            if (candidate.Length >= 36 && Guid.TryParse(candidate[..36], out var id))
+            {
+                return id.ToString();
+            }
+        }
+
+        return null;
+    }
+
     private async Task UpdateActivities(DialogDto updated, DialogDto? existing, CancellationToken cancellationToken)
     {
         var activityUpdateRequests = existing?.Activities
