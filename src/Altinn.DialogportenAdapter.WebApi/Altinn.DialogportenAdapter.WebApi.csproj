@@ -2,7 +2,7 @@
 
     <ItemGroup>
         <PackageReference Include="Altinn.ApiClients.Dialogporten" Version="1.126.4" />
-        <PackageReference Include="Altinn.ApiClients.Maskinporten" Version="10.2.1" />
+        <PackageReference Include="Altinn.ApiClients.Maskinporten" Version="10.2.2" />
         <PackageReference Include="Azure.Extensions.AspNetCore.Configuration.Secrets" Version="1.5.2" />
         <PackageReference Include="Altinn.Platform.Storage.Interface" Version="4.7.2" />
         <PackageReference Include="Azure.Identity" Version="1.21.0" />
