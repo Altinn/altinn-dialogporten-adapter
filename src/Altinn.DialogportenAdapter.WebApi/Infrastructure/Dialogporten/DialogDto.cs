@@ -1,3 +1,6 @@
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
+
 namespace Altinn.DialogportenAdapter.WebApi.Infrastructure.Dialogporten;
 
 public class DialogDto
@@ -251,6 +254,21 @@ public sealed class TransmissionDto
     /// Reference to any other transmission that this transmission is related to.
     /// </summary>
     public Guid? RelatedTransmissionId { get; set; }
+
+    // The fields below are not set by the adapter. They are read from Dialogporten and sent back unchanged when the
+    // adapter updates a transmission, since the update replaces the whole transmission.
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? IdempotentKey { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ExternalReference { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public JsonObject? AuthorizationContext { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<TransmissionNavigationalActionDto>? NavigationalActions { get; set; }
 
     /// <summary>
     /// The type of transmission.
@@ -763,10 +781,34 @@ public sealed class TransmissionAttachmentDto
     /// The URLs associated with the attachment, each referring to a different representation of the attachment.
     /// </summary>
     public List<TransmissionAttachmentUrlDto> Urls { get; set; } = [];
+
+    // Not set by the adapter. Read from Dialogporten and sent back unchanged, see TransmissionDto.
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? ExpiresAt { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public JsonObject? AuthorizationContext { get; set; }
+}
+
+public sealed class TransmissionNavigationalActionDto
+{
+    public Guid? Id { get; set; }
+    public List<LocalizationDto> Title { get; set; } = [];
+    public string Url { get; set; } = null!;
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? ExpiresAt { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public JsonObject? AuthorizationContext { get; set; }
 }
 
 public sealed class TransmissionAttachmentUrlDto
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? Id { get; set; }
+
     /// <summary>
     /// The fully qualified URL of the attachment.
     /// </summary>
