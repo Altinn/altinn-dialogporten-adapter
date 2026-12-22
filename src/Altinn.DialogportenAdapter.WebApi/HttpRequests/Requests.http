@@ -1,5 +1,5 @@
 @AdapterHost = https://localhost:7241
-@DialogportenHost = https://altinn-dev-api.azure-api.net/dialogporten
+@DialogportenHost = https://platform.at23.altinn.cloud/dialogporten
 
 ### Authorize
 GET https://altinn-testtools-token-generator.azurewebsites.net/api/GetEnterpriseToken
