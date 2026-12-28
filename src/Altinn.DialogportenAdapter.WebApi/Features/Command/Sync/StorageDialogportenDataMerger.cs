@@ -288,8 +288,10 @@ internal sealed class StorageDialogportenDataMerger
                 dataElements: dataElements,
                 events: dto.Events)
             .ToList();
+        // A PDF receipt belongs to the submission it documents, whoever wrote it. The app writes it with the
+        // service owner's token whenever the service owner moves the process on, and in app v9 also when a user does.
         var soDataElements = dataElementsAndCreatedDate
-            .Where(x => IsPerformedBySo(x.DataElement))
+            .Where(x => !IsPdfReceipt(x.DataElement) && IsPerformedBySo(x.DataElement))
             .ToList();
 
         // A PDF receipt whose task reference is missing, is not a task reference, or has no matching
